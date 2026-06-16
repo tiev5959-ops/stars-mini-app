@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StarsCase</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; color: #fff; font-family: Arial, sans-serif; text-align: center; padding: 15px; min-height: 100vh; overflow: hidden; }
+        .logo { font-size: 30px; margin: 20px 0; font-weight: bold; }
+        .balance { background: #1a1a2e; padding: 12px; border-radius: 10px; margin: 10px 0; font-size: 16px; }
+        
+        .slot-machine {
+            background: #1a1a2e;
+            border: 3px solid #e94560;
+            border-radius: 20px;
+            padding: 20px;
+            margin: 20px 0;
+            height: 250px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            position: relative;
+        }
+        
+        .slot-window {
+            width: 100%;
+            height: 120px;
+            overflow: hidden;
+            position: relative;
+            border-radius: 10px;
+            background: #0d0d1a;
+        }
+        
+        .slot-items {
+            position: absolute;
+            width: 100%;
+            transition: top 0.1s;
+        }
+        
+        .slot-item {
+            height: 120px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 50px;
+            border-bottom: 1px solid #333;
+        }
+        
+        .pointer {
+            position: absolute;
+            left: 0;
+            right: 0;
+            top: 50%;
+            transform: translateY(-50%);
+            height: 120px;
+            border-top: 3px solid #e94560;
+            border-bottom: 3px solid #e94560;
+            pointer-events: none;
+            z-index: 10;
+            box-shadow: 0 0 20px rgba(233, 69, 96, 0.5);
+        }
+        
+        .btn {
+            background: #e94560;
+            color: #fff;
+            border: none;
+            padding: 15px;
+            font-size: 18px;
+            border-radius: 15px;
+            cursor: pointer;
+            width: 100%;
+            margin: 8px 0;
+            font-weight: bold;
+        }
+        .btn:active { transform: scale(0.95); opacity: 0.8; }
+        .btn:disabled { background: #555; }
+        
+        .result-popup {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.9);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+        }
+        .result-card {
+            background: #1a1a2e;
+            border: 2px solid #e94560;
+            border-radius: 20px;
+            padding: 30px;
+            text-align: center;
+        }
+        .result-emoji { font-size: 80px; }
+        .result-text { font-size: 24px; margin: 15px 0; }
+        .rarity { font-size: 18px; padding: 5px 20px; border-radius: 20px; display: inline-block; }
+        .rare-common { background: #555; }
+        .rare-gift { background: linear-gradient(45deg, gold, orange); color: #000; font-weight: bold; }
+        
+        .counter {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: #e94560;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="logo">🎲 StarsCase</div>
+    <div class="balance">💰 <span id="coins">100</span> 🪙 | ⭐ <span id="stars">0</span></div>
+    
+    <div class="slot-machine">
+        <div class="slot-window" id="slotWindow">
+            <div class="slot-items" id="slotItems"></div>
+        </div>
+        <div class="pointer"></div>
+    </div>
+    
+    <button class="btn" id="btnOpen" onclick="spin()">🎰 ОТКРЫТЬ КЕЙС (10 🪙)</button>
+    <button class="btn" id="btnOpen5" onclick="spinMultiple(5)">📦 ОТКРЫТЬ 5 КЕЙСОВ (50 🪙)</button>
+    
+    <div class="result-popup" id="resultPopup" style="display:none;" onclick="closeResult()">
+        <div class="result-card">
+            <div class="result-emoji" id="resultEmoji"></div>
+            <div class="result-text" id="resultText"></div>
+            <div class="rarity" id="resultRarity"></div>
+            <p style="margin-top:15px; color:#888;">Нажми чтобы закрыть</p>
+        </div>
+    </div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+        
+        let coins = 100;
+        let stars = 0;
+        let spinning = false;
+        
+        const items = [
+            { emoji: '🪙', name: '1 StarsCoin', rarity: 'common', chance: 40 },
+            { emoji: '🪙', name: '2 StarsCoin', rarity: 'common', chance: 30 },
+            { emoji: '🪙', name: '5 StarsCoin', rarity: 'common', chance: 15 },
+            { emoji: '🪙', name: '10 StarsCoin', rarity: 'common', chance: 10 },
+            { emoji: '⭐', name: '1 Telegram Star', rarity: 'gift', chance: 5 }
+        ];
+        
+        function getRandomItem() {
+            let roll = Math.random() * 100;
+            let cum = 0;
+            for (let item of items) {
+                cum += item.chance;
+                if (roll <= cum) return item;
+            }
+            return items[0];
+        }
+        
+        function buildSlotItems() {
+            let html = '';
+            for (let i = 0; i < 30; i++) {
+                let item = items[Math.floor(Math.random() * items.length)];
+                html += `<div class="slot-item">${item.emoji}</div>`;
+            }
+            document.getElementById('slotItems').innerHTML = html;
+        }
+        
+        function updateUI() {
+            document.getElementById('coins').textContent = coins;
+            document.getElementById('stars').textContent = stars;
+        }
+        
+        function spin() {
+            if (spinning) return;
+            if (coins < 10) { tg.showAlert('Недостаточно монет!'); return; }
+            
+            spinning = true;
+            coins -= 10;
+            updateUI();
+            document.getElementById('btnOpen').disabled = true;
+            document.getElementById('btnOpen5').disabled = true;
+            
+            let slot = document.getElementById('slotItems');
+            let winItem = getRandomItem();
+            
+            // Добавляем выигрышный предмет в конец списка
+            let html = '';
+            for (let i = 0; i < 20; i++) {
+                let item = items[Math.floor(Math.random() * items.length)];
+                html += `<div class="slot-item">${item.emoji}</div>`;
+            }
+            html += `<div class="slot-item">${winItem.emoji}</div>`;
+            slot.innerHTML = html;
+            
+            // Быстрая прокрутка
+            let speed = 20;
+            let position = 0;
+            let targetPosition = 20 * 120;
+            let totalTime = 3000;
+            let startTime = Date.now();
+            
+            function animate() {
+                let elapsed = Date.now() - startTime;
+                let progress = Math.min(elapsed / totalTime, 1);
+                
+                // Замедление к концу
+                let eased = 1 - Math.pow(1 - progress, 3);
+                position = eased * targetPosition;
+                
+                slot.style.top = -position + 'px';
+                
+                if (progress < 1) {
+                    requestAnimationFrame(animate);
+                } else {
+                    // Остановка
+                    slot.style.transition = 'top 0.3s ease-out';
+                    slot.style.top = -(targetPosition + 60) + 'px';
+                    
+                    setTimeout(() => {
+                        spinning = false;
+                        document.getElementById('btnOpen').disabled = false;
+                        document.getElementById('btnOpen5').disabled = false;
+                        
+                        // Показываем результат
+                        showResult(winItem);
+                        updateUI();
+                    }, 500);
+                }
+            }
+            
+            slot.style.transition = 'none';
+            requestAnimationFrame(animate);
+        }
+        
+        function spinMultiple(count) {
+            if (spinning) return;
+            if (coins < count * 10) { tg.showAlert('Недостаточно монет!'); return; }
+            
+            coins -= count * 10;
+            updateUI();
+            
+            let results = [];
+            for (let i = 0; i < count; i++) {
+                results.push(getRandomItem());
+            }
+            
+            let text = '';
+            results.forEach(r => {
+                if (r.rarity === 'gift') stars++;
+                text += `${r.emoji} ${r.name}\n`;
+            });
+            
+            document.getElementById('resultEmoji').textContent = '📦';
+            document.getElementById('resultText').textContent = 'Открыто ' + count + ' кейсов:\n\n' + text;
+            document.getElementById('resultRarity').textContent = '';
+            document.getElementById('resultRarity').className = 'rarity';
+            document.getElementById('resultPopup').style.display = 'flex';
+            updateUI();
+        }
+        
+        function showResult(item) {
+            document.getElementById('resultEmoji').textContent = item.emoji;
+            document.getElementById('resultText').textContent = item.name;
+            document.getElementById('resultRarity').textContent = item.rarity === 'gift' ? '🌟 ЛЕГЕНДАРНО' : 'Обычный';
+            document.getElementById('resultRarity').className = 'rarity ' + (item.rarity === 'gift' ? 'rare-gift' : 'rare-common');
+            document.getElementById('resultPopup').style.display = 'flex';
+        }
+        
+        function closeResult() {
+            document.getElementById('resultPopup').style.display = 'none';
+        }
+        
+        buildSlotItems();
+        updateUI();
+    </script>
+</body>
+  </html>
